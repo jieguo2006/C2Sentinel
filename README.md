@@ -1,4 +1,4 @@
-# C2Sentinel v1.3.1
+# C2Sentinel v1.4.0
 
 **离线 C2 流量研判器：输入一份 pcap，输出一个判定 —— `malicious` / `suspicious` / `benign` / `insufficient`。**
 
