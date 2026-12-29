@@ -1,5 +1,8 @@
 # C2Sentinel v1.4.0
 
+[![ci](https://github.com/jieguo2006/C2Sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/jieguo2006/C2Sentinel/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **离线 C2 流量研判器：输入一份 pcap，输出一个判定 —— `malicious` / `suspicious` / `benign` / `insufficient`。**
 
 不是实时 IDS，不是沙箱，也不是"分数越高越可疑"的黑盒：
