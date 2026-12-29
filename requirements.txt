@@ -1,0 +1,10 @@
+# Runtime
+flask>=3.0
+PyYAML>=6.0
+
+# Development / acceptance
+pytest>=8.0
+
+# Optional (only if you extend the ingest layer)
+# cryptography>=42      # mTLS simulator certs
+# requests>=2.31

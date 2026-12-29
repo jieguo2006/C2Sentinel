@@ -1,0 +1,83 @@
+# Host-side C2 rules. Input is JSONL events (Sysmon/E DR fields are passed through).
+# Feature names are the event fields themselves; see docs/RULE_GUIDE.md.
+
+- id: C2-HOST-001
+  name: Office or browser spawns a hidden shell
+  severity: high
+  scope: event
+  attack: [T1059.003]
+  score: 40
+  when:
+    all:
+      - {feature: kind, op: eq, value: process}
+      - {feature: ParentImage, op: regex, value: '(?i)(winword|excel|powerpnt|outlook|chrome|firefox|msedge)\.exe$'}
+      - {feature: Image, op: regex, value: '(?i)\\(cmd|powershell|pwsh)\.exe$'}
+      - any:
+          - {feature: CommandLine, op: contains,  value: ' /c '}
+          - {feature: CommandLine, op: icontains, value: '-enc'}
+          - {feature: CommandLine, op: icontains, value: '-nop'}
+          - {feature: CommandLine, op: icontains, value: '-w hidden'}
+  evidence: [Image, ParentImage, CommandLine]
+  fp: "Office 加载项、宏驱动的合法运维脚本、浏览器下载后手动运行"
+  break: "伪造 PPID（父进程改成 explorer.exe），或用 WMI/COM 拉起"
+
+- id: C2-HOST-002
+  name: Private RWX page (in-memory code)
+  severity: high
+  scope: event
+  attack: [T1055]
+  score: 40
+  when:
+    all:
+      - {feature: kind,        op: eq,       value: memory}
+      - {feature: region_type, op: eq,       value: private}
+      - {feature: new_protect, op: contains, value: EXECUTE}
+  evidence: [target_module, region_type, new_protect]
+  fp: "JIT（.NET/Java/浏览器）、部分加壳安装器"
+  break: "用 RW 写入后仅短暂 RX（RW→RX 交替），或直接映射合法模块"
+
+- id: C2-HOST-003
+  name: Run key points into a user-writable path
+  severity: medium
+  scope: event
+  attack: [T1547.001]
+  score: 25
+  when:
+    all:
+      - {feature: kind,         op: eq,      value: registry}
+      - {feature: TargetObject, op: contains, value: '\CurrentVersion\Run'}
+      - {feature: Details,      op: regex,  value: '(?i)(appdata|\\temp\\|programdata|users\\public)'}
+  evidence: [TargetObject, Details]
+  fp: "便携软件自启动、企业自研客户端"
+  break: "改用计划任务、服务、COM 劫持，或写 HKCU 之外的持久化点"
+
+- id: C2-HOST-004
+  name: Executable page rewrite in ntdll/amsi/clr
+  severity: high
+  scope: event
+  attack: [T1562.001]
+  score: 45
+  when:
+    all:
+      - {feature: kind,          op: eq,  value: memory}
+      - {feature: target_module, op: in,  value: [ntdll.dll, amsi.dll, clr.dll]}
+      - {feature: new_protect,   op: in,  value: [EXECUTE_READWRITE, RWX, PAGE_EXECUTE_READWRITE]}
+  evidence: [target_module, new_protect, region_type]
+  fp: "调试器、JIT、部分安全产品的自身补丁"
+  break: "用 VEH/硬件断点不改页权限；或先复制模块到私有内存再改"
+
+- id: C2-HOST-005
+  name: Suspicious named pipe from a user-writable path
+  severity: high
+  scope: event
+  attack: [T1090, T1055]
+  score: 40
+  when:
+    all:
+      - {feature: kind, op: eq, value: pipe}
+      - {feature: EventType, op: icontains, value: 'CreatePipe'}
+      - {feature: Image, op: regex, value: '(?i)(appdata|\\temp\\|programdata|users\\public)'}
+      - {feature: PipeName, op: regex, value: '(?i)(msagent|win_svc|sliver|meterpreter|msf|psexec|atsvc|winlogon)'}
+  evidence: [Image, PipeName, EventType]
+  fp: "企业软件自建管道、部分安装器"
+  break: "改用随机管道名（如 UUID），或换成 TCP 传输"

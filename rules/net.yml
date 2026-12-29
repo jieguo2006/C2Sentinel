@@ -1,0 +1,210 @@
+# Network-side C2 rules.
+# Every rule states its false positives (fp) and the evasion that defeats it (break).
+
+- id: C2-NET-001
+  name: Periodic beacon (low jitter)
+  severity: high
+  scope: flow_group
+  attack: [T1071.001]
+  score: 45
+  when:
+    all:
+      - {feature: interval_cv,   op: lt,      value: 0.10}
+      - {feature: connections,   op: gte,     value: 12}
+      - {feature: interval_mean, op: between, value: [2, 300]}
+  evidence: [interval_cv, interval_mean, connections, bytes_cv]
+  fp: "健康检查、NTP、监控探针、Slack/Teams 心跳；用目的域与进程白名单收敛"
+  break: "改用对数正态/长尾抖动（CV>0.4），或放弃心跳改长连接推送"
+
+- id: C2-NET-002
+  name: Jittered but still periodic
+  severity: medium
+  scope: flow_group
+  attack: [T1071.001]
+  score: 30
+  when:
+    all:
+      - {feature: interval_cv, op: gte, value: 0.10}
+      - {feature: interval_cv, op: lt,  value: 0.25}
+      - {feature: connections, op: gte, value: 15}
+      - {feature: bytes_cv,     op: lt,  value: 0.20}
+  evidence: [interval_cv, connections, bytes_cv]
+  fp: "带抖动的健康检查、部分 SaaS 遥测"
+  break: "抖动改成非均匀分布（对数正态 σ≥0.45），或每次随机化包长"
+
+- id: C2-NET-003
+  name: Constant heartbeat size
+  severity: low
+  scope: flow_group
+  attack: [T1001]
+  score: 20
+  when:
+    all:
+      - {feature: bytes_cv,   op: lt,  value: 0.03}
+      - {feature: connections, op: gte, value: 15}
+  evidence: [bytes_cv, bytes_mean, connections]
+  fp: "定长保活包、部分游戏/语音心跳"
+  break: "每次填充随机长度（junk data, T1001.001）"
+
+- id: C2-NET-004
+  name: Low and slow (long interval, small payload)
+  severity: medium
+  scope: flow_group
+  attack: [T1071.001]
+  score: 25
+  when:
+    all:
+      - {feature: interval_mean, op: gte, value: 20}
+      - {feature: connections,   op: gte, value: 10}
+      - {feature: bytes_mean,    op: lt,  value: 2048}
+  evidence: [interval_mean, connections, bytes_mean]
+  fp: "每小时一次的许可证校验、天气/时钟同步"
+  break: "把间隔与包长都做成长尾分布，或改成事件驱动"
+
+- id: C2-NET-005
+  name: Rare destination with periodic contact
+  severity: medium
+  scope: flow_group
+  attack: [T1090]
+  score: 25
+  when:
+    all:
+      - {feature: dst_share,   op: lt,  value: 0.05}
+      - {feature: interval_cv, op: lt,  value: 0.25}
+      - {feature: connections, op: gte, value: 10}
+  evidence: [dst_share, interval_cv, connections]
+  fp: "低频轮询的第三方 API、备份端点"
+  break: "把 C2 混进常见大流量目的（CDN/云函数）"
+
+- id: C2-NET-006
+  name: Direct-IP TLS channel with fixed cadence
+  severity: high
+  scope: flow_group
+  attack: [T1573.002]
+  score: 35
+  when:
+    all:
+      - {feature: tls_seen,     op: is_true, value: null}
+      - {feature: sni_missing,  op: is_true, value: null}
+      - {feature: interval_cv,  op: lt,      value: 0.10}
+      - {feature: connections,  op: gte,     value: 8}
+  evidence: [tls_seen, sni_missing, interval_cv, connections, port]
+  fp: "直连 IP 的内部 API、监控探针、部分 IoT 客户端"
+  break: "把 C2 放到域名后面（发送 SNI），或改用 CDN 前置"
+
+- id: C2-NET-007
+  name: Long-lived session with steady low-rate traffic
+  severity: high
+  scope: flow_group
+  attack: [T1071.001, T1095]
+  score: 40
+  when:
+    all:
+      - {feature: connections,   op: lte, value: 3}
+      - {feature: duration_mean, op: gte, value: 300}
+      - {feature: bytes_total,   op: gte, value: 20000}
+      - any:
+          - {feature: dst_is_ip,   op: is_true, value: true}
+          - {feature: sni_missing, op: is_true, value: true}
+  evidence: [connections, duration_mean, bytes_total, bytes_per_sec, up_down_ratio]
+  fp: "数据库长连接、MQTT/WebSocket、远程桌面、视频会议"
+  break: "改回短连接心跳（但会落进 NET-001/002）"
+
+- id: C2-NET-008
+  name: SaaS domain used as a periodic channel
+  severity: medium
+  scope: flow_group
+  attack: [T1102]
+  score: 30
+  when:
+    all:
+      - {feature: sni_saas,     op: is_true, value: null}
+      - {feature: connections,  op: gte,     value: 10}
+      - {feature: interval_cv,  op: lt,      value: 0.40}
+      - {feature: bytes_mean,   op: lt,      value: 8192}
+  evidence: [sni_saas, connections, interval_cv, bytes_mean]
+  fp: "Slack/Teams/Dropbox 客户端自身的轮询"
+  break: "改用自有域名，或把流量混进真实业务会话"
+
+- id: C2-NET-009
+  name: TLS SNI does not match HTTP Host (domain fronting)
+  severity: high
+  scope: flow_group
+  attack: [T1090.004, T1573.002]
+  score: 40
+  when:
+    all:
+      - {feature: sni_host_mismatch, op: is_true, value: null}
+      - {feature: connections,       op: gte,     value: 5}
+  evidence: [sni_host_mismatch, connections]
+  fp: "CDN 多租户、反向代理、部分企业网关"
+  break: "让 SNI 与 Host 一致（正常 CDN 前置），或全程只用一个域名"
+
+- id: C2-NET-010
+  name: Direct-IP plaintext channel with exponential backoff
+  severity: high
+  scope: flow_group
+  attack: [T1071]
+  score: 45
+  when:
+    all:
+      - {feature: proto,           op: eq,      value: tcp}
+      - {feature: dst_is_ip,       op: is_true, value: true}
+      - {feature: plaintext,       op: is_true, value: true}
+      - {feature: connections,     op: gte,     value: 5}
+      - {feature: interval_growth, op: between, value: [1.6, 2.6]}
+      - {feature: growth_fit,      op: gte,     value: 0.6}
+      - {feature: port,            op: not_in,  value: [80, 137, 138, 139, 1900, 5353, 5355]}
+  evidence: [interval_growth, growth_fit, connections, interval_mean, bytes_total]
+  fp: "云存储分片下载、CDN 重试、部分游戏与流媒体；用目的域与进程白名单收敛"
+  break: "把退避改成固定抖动或线性递增，或换到 443 上做 TLS"
+
+- id: C2-NET-011
+  name: Uplink-dominant session (suspected exfiltration)
+  severity: high
+  scope: flow_group
+  attack: [T1041]
+  score: 35
+  when:
+    all:
+      - {feature: proto,         op: eq,  value: tcp}
+      - {feature: up_down_ratio, op: gte, value: 50}
+      - {feature: bytes_total,   op: gte, value: 1000000}
+      - {feature: duration_mean, op: gte, value: 30}
+  evidence: [up_down_ratio, bytes_total, duration_mean]
+  fp: "备份/日志上传、网盘同步、遥测批量上报；看目的域是否在白名单"
+  break: "把外传拆成多段小包，或先下行后上行做对称填充"
+
+- id: C2-NET-012
+  name: Direct-IP uplink channel on non-standard port
+  severity: high
+  scope: flow_group
+  attack: [T1041, T1071]
+  score: 45
+  when:
+    all:
+      - {feature: proto,         op: eq,      value: tcp}
+      - {feature: dst_is_ip,     op: is_true, value: true}
+      - {feature: port,          op: not_in,  value: [80, 443, 8080, 8443, 53, 25, 110, 143, 465, 587]}
+      - {feature: up_down_ratio, op: gte,     value: 10}
+      - {feature: bytes_total,   op: gte,     value: 100000}
+  evidence: [up_down_ratio, bytes_total, port, duration_mean]
+  fp: "自建 API 与日志上报、游戏/语音上行、监控推送；看目的 IP 是否属于业务资产"
+  break: "改用 443/域名回连，或先下行再上行做对称填充"
+
+- id: C2-NET-013
+  name: Low-volume plaintext channel to a bare IP on an odd port
+  severity: high
+  scope: flow_group
+  attack: [T1071]
+  score: 35
+  when:
+    all:
+      - {feature: proto,       op: eq,      value: tcp}
+      - {feature: dst_is_ip,   op: is_true, value: true}
+      - {feature: plaintext,   op: is_true, value: true}
+      - {feature: connections, op: gte,     value: 2}
+      - {feature: port,        op: not_in,  value: [80, 443, 8080, 8443, 53, 25, 110, 143, 465, 587]}
+  evidence: [connections, port, duration_mean, bytes_total]
+  fp: "自建服务的短连接（数据库/缓存/消息队列）；用目的 IP 白名单与进程归属收敛"
+  break: "改用域名与 443，或把连接数降到 1"

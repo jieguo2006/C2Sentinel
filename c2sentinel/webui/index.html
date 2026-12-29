@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C2Sentinel</title>
+<style>
+  :root{
+    --bg:#0b1020; --panel:#121a2e; --panel2:#0f1626; --line:#22304d;
+    --fg:#e6ecff; --dim:#90a0c0; --accent:#38bdf8;
+    --critical:#ef4444; --high:#f97316; --medium:#eab308; --low:#38bdf8; --info:#64748b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+  header{display:flex;align-items:center;gap:14px;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+  h1{font-size:18px;margin:0;letter-spacing:.5px}
+  .pill{padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#1e293b;color:var(--dim)}
+  .pill.live{background:#052e2b;color:#34d399;box-shadow:0 0 0 1px #065f46 inset}
+  .pill.demo{background:#3b2f05;color:#fbbf24}
+  .pill.idle{background:#1e293b;color:var(--dim)}
+  .counters{margin-left:auto;display:flex;gap:18px;color:var(--dim);font-size:12px}
+  .counters b{color:var(--fg);font-size:14px}
+  main{display:grid;grid-template-columns:1fr 380px;gap:16px;padding:16px 20px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+  .panel h2{font-size:13px;margin:0;padding:12px 14px;border-bottom:1px solid var(--line);color:var(--dim);text-transform:uppercase;letter-spacing:1px}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line);align-items:center}
+  input,select,button{background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:7px 9px;font:inherit}
+  input{width:190px}
+  button{cursor:pointer}
+  button.primary{background:#0c4a6e;border-color:#0ea5e9;color:#e0f2fe}
+  button.danger{background:#450a0a;border-color:#b91c1c;color:#fecaca}
+  button.ghost{background:transparent}
+  button:hover{filter:brightness(1.2)}
+  .groups{padding:8px}
+  .card{border:1px solid var(--line);border-radius:9px;margin:8px 0;overflow:hidden;background:var(--panel2)}
+  .card-head{display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:default}
+  .verdict{font-weight:700;font-size:12px;padding:2px 8px;border-radius:6px;color:#0b1020}
+  .verdict.CRITICAL{background:var(--critical)} .verdict.HIGH{background:var(--high)}
+  .verdict.MEDIUM{background:var(--medium)} .verdict.LOW{background:var(--low)}
+  .verdict.INFO{background:var(--info)}
+  .group-name{font-family:ui-monospace,Consolas,monospace;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .score{margin-left:auto;color:var(--dim);font-size:12px;min-width:82px;text-align:right}
+  .bar{height:3px;background:#1e293b}
+  .bar>i{display:block;height:100%}
+  .alerts{padding:4px 12px 10px}
+  .alert{border-top:1px dashed var(--line);padding:8px 0}
+  .alert:first-child{border-top:0}
+  .rule{display:flex;gap:8px;align-items:baseline;font-size:13px}
+  .rule code{color:var(--accent);font-size:12px}
+  .pts{margin-left:auto;color:var(--dim)}
+  table.ev{margin:6px 0 0 0;border-collapse:collapse;width:100%;font-size:12px}
+  table.ev td{padding:2px 8px 2px 0;color:var(--dim)}
+  table.ev td.v{color:var(--fg);font-family:ui-monospace,Consolas,monospace}
+  table.ev td.p{color:#34d399}
+  .note{font-size:12px;color:var(--dim);margin-top:6px}
+  .note b{color:#fbbf24;font-weight:600}
+  .log{max-height:340px;overflow:auto;padding:8px 12px}
+  .log div{font-size:12px;padding:3px 0;border-bottom:1px solid #16233c;font-family:ui-monospace,Consolas,monospace}
+  .empty{padding:24px;color:var(--dim);text-align:center}
+  .rules{max-height:420px;overflow:auto;padding:6px 0}
+  .rules details{padding:6px 12px;border-bottom:1px solid #16233c}
+  .rules summary{display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;line-height:1.6;white-space:nowrap;overflow:hidden;list-style:none}
+  .rules summary::-webkit-details-marker{display:none}
+  .rules summary input{flex:0 0 auto;margin:0}
+  .rules summary .dot{flex:0 0 auto;margin:0}
+  .rules summary code{flex:0 0 auto}
+  .rules summary .rname{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+  .dot{width:8px;height:8px;border-radius:50%}
+  .rules p{margin:6px 0 0;font-size:12px;color:var(--dim)}
+  .rules p b{color:var(--fg)}
+  #err{display:none;margin:0 20px;padding:8px 12px;border:1px solid #7f1d1d;background:#450a0a;color:#fecaca;border-radius:8px;font-size:12px}
+  footer{padding:10px 20px 24px;color:var(--dim);font-size:12px}
+  @media(max-width:1100px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>C2Sentinel</h1>
+  <span id="mode" class="pill idle">IDLE</span>
+  <span id="detail" class="pill">no capture</span>
+  <div class="counters">
+    <span>packets <b id="c-pkts">0</b></span>
+    <span>groups <b id="c-groups">0</b></span>
+    <span>events <b id="c-events">0</b></span>
+    <span>alerts <b id="c-alerts">0</b></span>
+    <span>uptime <b id="c-up">0s</b></span>
+  </div>
+</header>
+
+<div id="err"></div>
+
+<main>
+  <section class="panel">
+    <h2>Detections</h2>
+    <div class="controls">
+      <select id="iface" title="capture interface"><option value="auto">auto</option></select>
+      <input id="filter" placeholder='display filter, e.g. tcp.dstport==8443'>
+      <input id="minsamples" type="number" value="12" min="3" style="width:90px" title="min connections">
+      <input id="events" placeholder="events.jsonl (optional host telemetry)" style="width:240px">
+      <button id="btn-start" class="primary">Start live</button>
+      <button id="btn-stop" class="danger">Stop</button>
+      <button id="btn-report" class="ghost">Report</button>
+      <button class="ghost" data-demo="fixed">demo: fixed</button>
+      <button class="ghost" data-demo="uniform">uniform</button>
+      <button class="ghost" data-demo="lognormal">lognormal</button>
+      <button class="ghost" data-demo="benign">benign</button>
+      <button class="ghost" data-demo="dns">dns</button>
+      <button class="ghost" data-demo="host">host</button>
+    </div>
+    <div id="groups" class="groups"><div class="empty">Nothing yet. Start a live capture or run a demo.</div></div>
+  </section>
+
+  <aside>
+    <section class="panel" style="margin-bottom:16px">
+      <h2>Alert log</h2>
+      <div id="log" class="log"><div class="empty">no alerts</div></div>
+    </section>
+    <section class="panel" style="margin-bottom:16px">
+      <h2>History</h2>
+      <div id="history" class="rules"><div class="empty" style="padding:12px">no runs yet</div></div>
+    </section>
+    <section class="panel">
+      <h2>Rules <span id="rulecount" style="float:right">0</span></h2>
+      <div id="rules" class="rules"></div>
+    </section>
+  </aside>
+</main>
+
+<footer>
+  Evidence format: <code>feature = actual (op threshold) PASS</code>. Score is the sum of matched rule scores, capped at 100.
+  Every rule carries <b>fp</b> (false-positive source) and <b>break</b> (the evasion that defeats it).
+</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (v) => typeof v === "number" ? (Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(4)) : String(v);
+const sevColor = {critical:"var(--critical)", high:"var(--high)", medium:"var(--medium)", low:"var(--low)"};
+
+let TOKEN = localStorage.getItem("c2s_token") || "";
+
+async function api(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign({}, opts.headers || {}, TOKEN ? {"X-Auth-Token": TOKEN} : {});
+  let r = await fetch(path, opts);
+  if (r.status === 401) {
+    const t = prompt("API token (leave empty if auth is disabled)");
+    if (t) {
+      TOKEN = t; localStorage.setItem("c2s_token", t);
+      opts.headers["X-Auth-Token"] = t;
+      r = await fetch(path, opts);
+    }
+  }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+function showErr(msg) {
+  const el = $("err");
+  if (!msg) { el.style.display = "none"; return; }
+  el.textContent = msg; el.style.display = "block";
+}
+
+function renderGroups(groups) {
+  const box = $("groups");
+  if (!groups || !groups.length) {
+    box.innerHTML = '<div class="empty">No group crossed a rule threshold yet.<br>Live detection needs at least <code>min connections</code> per group.</div>';
+    return;
+  }
+  box.innerHTML = groups.map(g => {
+    const v = g.verdict || "INFO";
+    const color = {CRITICAL:"var(--critical)",HIGH:"var(--high)",MEDIUM:"var(--medium)",LOW:"var(--low)"}[v] || "var(--info)";
+    const alerts = (g.alerts || []).map(a => {
+      const rows = (a.matches || []).filter(t => t.passed).map(t => `
+        <tr><td>${esc(t.feature)}</td><td class="v">${esc(fmt(t.actual))}</td>
+        <td>${esc(t.op)} ${esc(fmt(t.expected))}</td><td class="p">PASS</td></tr>`).join("");
+      return `<div class="alert">
+        <div class="rule"><code>${esc(a.rule_id)}</code><span>${esc(a.rule_name)}</span>
+          <span class="pts">+${esc(a.score)} ${a.attack && a.attack.length ? "[" + esc(a.attack.join(",")) + "]" : ""}</span></div>
+        <table class="ev">${rows}</table>
+        ${a.fp ? `<div class="note"><b>fp</b> ${esc(a.fp)}</div>` : ""}
+        ${a.break ? `<div class="note"><b>break</b> ${esc(a.break)}</div>` : ""}
+      </div>`;
+    }).join("");
+    return `<div class="card">
+      <div class="card-head">
+        <span class="verdict ${esc(v)}">${esc(v)}</span>
+        <span class="group-name">${esc(g.group)}</span>
+        <span class="score">score ${esc(g.score)}</span>
+      </div>
+      <div class="bar"><i style="width:${Math.min(100, g.score)}%;background:${color}"></i></div>
+      <div class="alerts">${alerts}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderLog(alerts) {
+  const box = $("log");
+  if (!alerts || !alerts.length) { box.innerHTML = '<div class="empty">no alerts</div>'; return; }
+  box.innerHTML = alerts.slice().reverse().map(a => {
+    const t = a.time ? new Date(a.time * 1000).toLocaleTimeString() : "-";
+    return `<div>[${t}] ${esc(a.verdict)} ${esc(a.rule_id)} <span style="color:var(--dim)">${esc(a.group)}</span></div>`;
+  }).join("");
+}
+
+function renderRules(rules) {
+  $("rulecount").textContent = rules.length;
+  $("rules").innerHTML = rules.map(r => `
+    <details><summary>
+      <input type="checkbox" data-rule="${esc(r.id)}" ${r.disabled ? "" : "checked"}
+             style="margin-right:6px" title="enable/disable">
+      <span class="dot" style="background:${sevColor[r.severity] || "var(--info)"}"></span>
+      <code>${esc(r.id)}</code> <span class="rname">${esc(r.name)}</span></summary>
+      <p><b>scope</b> ${esc(r.scope)} · <b>severity</b> ${esc(r.severity)} · <b>score</b> ${esc(r.score)} · ${esc((r.attack||[]).join(", "))}</p>
+      <p><b>fp</b> ${esc(r.fp)}</p><p><b>break</b> ${esc(r.break)}</p>
+    </details>`).join("");
+  document.querySelectorAll("[data-rule]").forEach(cb => {
+    cb.onchange = async () => {
+      try {
+        await api("/api/rules/toggle", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({id: cb.dataset.rule, enabled: cb.checked})
+        });
+      } catch (e) { showErr(e.message); cb.checked = !cb.checked; }
+    };
+  });
+}
+
+function renderHistory(runs) {
+  const box = $("history");
+  if (!runs || !runs.length) { box.innerHTML = '<div class="empty" style="padding:12px">no runs yet</div>'; return; }
+  box.innerHTML = runs.map(r => `
+    <div style="padding:6px 12px;border-bottom:1px solid #16233c;font-size:12px">
+      <a href="#" data-run="${r.id}" style="color:var(--accent)">#${r.id}</a>
+      ${esc(r.mode)} ${esc(r.name || "")} · ${esc(r.verdict)} ${r.score}
+      <span style="color:var(--dim)">· ${new Date(r.started*1000).toLocaleTimeString()} · ${r.groups} groups</span>
+    </div>`).join("");
+  box.querySelectorAll("[data-run]").forEach(a => {
+    a.onclick = async (ev) => {
+      ev.preventDefault();
+      try {
+        const run = await api("/api/history/" + a.dataset.run);
+        renderGroups(run.groups);
+        $("detail").textContent = "history #" + run.id + " (" + run.mode + ")";
+      } catch (e) { showErr(e.message); }
+    };
+  });
+}
+
+async function loadHistory() {
+  try { renderHistory((await api("/api/history")).runs); } catch (e) { /* optional */ }
+}
+
+function render(s) {
+  const running = s.status === "running";
+  if (!s.historyView) { /* keep history view until refresh */ }
+  $("mode").textContent = s.mode === "demo" ? "DEMO " + (s.name || "") : (running ? "LIVE" : (s.status || "idle")).toUpperCase();
+  $("mode").className = "pill " + (s.mode === "demo" ? "demo" : running ? "live" : "idle");
+  $("detail").textContent = s.iface ? s.iface : (s.mode === "demo" ? "synthetic dataset" : "no capture");
+  const st = s.stats || {};
+  $("c-pkts").textContent = st.packets ?? 0;
+  $("c-groups").textContent = st.groups ?? (s.groups || []).length;
+  $("c-events").textContent = st.events ?? 0;
+  $("c-alerts").textContent = st.alerts ?? 0;
+  $("c-up").textContent = (st.uptime ?? 0) + "s";
+  renderGroups(s.groups);
+  renderLog(s.alerts);
+  if (s.error) showErr(s.error);
+}
+
+async function refresh() {
+  try { render(await api("/api/state")); showErr(""); }
+  catch (e) { showErr(e.message); }
+}
+
+async function startLive() {
+  try {
+    showErr("");
+    await api("/api/live/start", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        iface: $("iface").value,
+        filter: $("filter").value.trim(),
+        min_samples: parseInt($("minsamples").value || "12", 10),
+        events: $("events").value.trim(),
+      })
+    });
+    refresh();
+  } catch (e) { showErr(e.message); }
+}
+
+async function loadMeta() {
+  const rj = await api("/api/rules");
+  renderRules(rj.rules);
+  loadHistory();
+  try {
+    const j = await api("/api/ifaces");
+    const sel = $("iface");
+    (j.ifaces || []).forEach(i => {
+      const o = document.createElement("option");
+      o.value = i.device; o.textContent = `${i.index}. ${i.name || i.device}`;
+      sel.appendChild(o);
+    });
+    const lo = document.createElement("option");
+    lo.value = "loopback"; lo.textContent = "loopback";
+    sel.appendChild(lo);
+  } catch (e) { /* interface listing is optional */ }
+}
+
+$("btn-start").onclick = startLive;
+$("btn-stop").onclick = async () => { try { await api("/api/live/stop", {method: "POST"}); refresh(); } catch (e) { showErr(e.message); } };
+$("btn-report").onclick = () => { window.location = "/api/report"; };
+document.querySelectorAll("[data-demo]").forEach(b => {
+  b.onclick = async () => {
+    try { showErr(""); await api("/api/demo/" + b.dataset.demo, {method: "POST"}); refresh(); }
+    catch (e) { showErr(e.message); }
+  };
+});
+
+loadMeta();
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>

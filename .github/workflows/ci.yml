@@ -1,0 +1,27 @@
+﻿name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: pip install -r requirements.txt
+      - name: Unit tests
+        run: python -m pytest -q
+      - name: Rule validation
+        run: python -m c2sentinel validate
+      - name: Synthetic dataset matrix
+        run: python -m c2sentinel demo --strict
+      - name: Detect on shipped sample
+        run: python -m c2sentinel detect --input samples/lab_beacon.tsv

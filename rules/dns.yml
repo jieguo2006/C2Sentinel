@@ -1,0 +1,45 @@
+# DNS-side C2 rules.
+
+- id: C2-DNS-001
+  name: Long high-entropy subdomains
+  severity: medium
+  scope: dns_group
+  attack: [T1071.004]
+  score: 35
+  when:
+    all:
+      - {feature: queries,       op: gte, value: 20}
+      - {feature: sub_len_mean,  op: gte, value: 20}
+      - {feature: entropy_mean,  op: gte, value: 3.5}
+  evidence: [queries, sub_len_mean, entropy_mean, unique_qnames]
+  fp: "CDN 分片域名、反垃圾邮件网关、部分 SaaS 遥测"
+  break: "缩短标签、用字典词拼接降低熵，或改走 DoH"
+
+- id: C2-DNS-002
+  name: NXDOMAIN burst with high cardinality
+  severity: medium
+  scope: dns_group
+  attack: [T1568.002]
+  score: 25
+  when:
+    all:
+      - {feature: queries,        op: gte, value: 20}
+      - {feature: unique_qnames,  op: gte, value: 15}
+      - {feature: nxdomain_ratio, op: gte, value: 0.3}
+  evidence: [queries, unique_qnames, nxdomain_ratio]
+  fp: "浏览器预取失败、拼写纠错、CDN 探测"
+  break: "DGA 域名预先注册（或使用 DNS 计算 T1568.003）"
+
+- id: C2-DNS-003
+  name: TXT-heavy query mix
+  severity: low
+  scope: dns_group
+  attack: [T1071.004]
+  score: 20
+  when:
+    all:
+      - {feature: queries,   op: gte, value: 10}
+      - {feature: txt_ratio, op: gte, value: 0.4}
+  evidence: [queries, txt_ratio]
+  fp: "SPF/DKIM 校验、部分邮件客户端"
+  break: "改用 A/AAAA 记录承载数据"
